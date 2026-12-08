@@ -80,6 +80,35 @@ mapping clause assembly = C_SW(uimm, rsc1, rsc2)
   <-> "c.sw" ^ spc() ^ creg_name(rsc1) ^ sep() ^ creg_name(rsc2) ^ sep() ^ hex_bits_7(uimm @ 0b00)
 
 /* ****************************************************************** */
+/* Compressed HINTs
+ *
+ * CHERIoT-Ibex decodes the HINT encodings below as a NOP
+ * (https://github.com/microsoft/cheriot-ibex/pull/105). The register that
+ * the encoding names is neither read nor written: it keeps its value and its
+ * tag, and it is not checked against the RV32E register range. The register
+ * fields are therefore matched as plain bits instead of through encdec_r.
+ *
+ * Each HINT clause is placed ahead of the instruction whose encoding space
+ * it is carved out of (C_ADDI, C_SLLI, C_MV, C_ADD), which would otherwise
+ * match it.
+ */
+
+/* c.addi rd, 0 with rd != x0 (rd == x0 is c.nop) */
+union clause ast = C_ADDI_HINT : bits(5)
+
+mapping clause encdec_compressed = C_ADDI_HINT(rsd)
+      if rsd != 0b00000
+  <-> 0b000 @ 0b0 @ rsd : bits(5) @ 0b00000 @ 0b01
+      if rsd != 0b00000
+
+function clause decompress C_ADDI_HINT(_) = None()
+
+mapping clause assembly = C_ADDI_HINT(rsd)
+      if rsd != 0b00000
+  <-> "c.addi.hint." ^ hex_bits_5(rsd)
+      if rsd != 0b00000
+
+/* ****************************************************************** */
 union clause ast = C_ADDI : (bits(6), regidx)
 
 mapping clause encdec_compressed = C_ADDI(nzi5 @ nzi40, rsd)
@@ -165,7 +194,8 @@ mapping clause encdec_compressed = C_SRLI(nzui5 @ nzui40, rsd)
 
 function clause decompress C_SRLI(shamt, rsd) = {
   let rsd = creg2reg_idx(rsd);
-  Some(SHIFTIOP(shamt, rsd, rsd, RISCV_SRLI))
+  /* A zero shift amount is a HINT, which CHERIoT-Ibex decodes as a NOP */
+  if shamt == 0b000000 then None() else Some(SHIFTIOP(shamt, rsd, rsd, RISCV_SRLI))
 }
 
 mapping clause assembly = C_SRLI(shamt, rsd)
@@ -183,7 +213,8 @@ mapping clause encdec_compressed = C_SRAI(nzui5 @ nzui40, rsd)
 
 function clause decompress C_SRAI(shamt, rsd) = {
   let rsd = creg2reg_idx(rsd);
-  Some(SHIFTIOP(shamt, rsd, rsd, RISCV_SRAI))
+  /* A zero shift amount is a HINT, which CHERIoT-Ibex decodes as a NOP */
+  if shamt == 0b000000 then None() else Some(SHIFTIOP(shamt, rsd, rsd, RISCV_SRAI))
 }
 
 mapping clause assembly = C_SRAI(shamt, rsd)
@@ -299,6 +330,18 @@ mapping clause assembly = C_BNEZ(imm, rs)
   <-> "c.bnez" ^ spc() ^ creg_name(rs) ^ sep() ^ hex_bits_signed_8(imm)
 
 /* ****************************************************************** */
+/* HINT: c.slli rd, 0 (any rd), see "Compressed HINTs" above */
+union clause ast = C_SLLI_HINT : bits(5)
+
+mapping clause encdec_compressed = C_SLLI_HINT(rsd)
+  <-> 0b000 @ 0b0 @ rsd : bits(5) @ 0b00000 @ 0b10
+
+function clause decompress C_SLLI_HINT(_) = None()
+
+mapping clause assembly = C_SLLI_HINT(rsd)
+  <-> "c.slli.hint." ^ hex_bits_5(rsd)
+
+/* ****************************************************************** */
 union clause ast = C_SLLI : (bits(6), regidx)
 
 mapping clause encdec_compressed = C_SLLI(nzui5 @ nzui40, rsd)
@@ -376,6 +419,22 @@ mapping clause assembly = C_JALR(rs1)
       if rs1 != zreg
 
 /* ****************************************************************** */
+/* HINT: c.mv x0, rs2 with rs2 != x0, see "Compressed HINTs" above */
+union clause ast = C_MV_HINT : bits(5)
+
+mapping clause encdec_compressed = C_MV_HINT(rs2)
+      if rs2 != 0b00000
+  <-> 0b100 @ 0b0 @ 0b00000 @ rs2 : bits(5) @ 0b10
+      if rs2 != 0b00000
+
+function clause decompress C_MV_HINT(_) = None()
+
+mapping clause assembly = C_MV_HINT(rs2)
+      if rs2 != 0b00000
+  <-> "c.mv.hint." ^ hex_bits_5(rs2)
+      if rs2 != 0b00000
+
+/* ****************************************************************** */
 union clause ast = C_MV : (regidx, regidx)
 
 mapping clause encdec_compressed = C_MV(rd, rs2)
@@ -399,6 +458,22 @@ mapping clause encdec_compressed = C_EBREAK()
 function clause decompress C_EBREAK() = Some(EBREAK())
 
 mapping clause assembly = C_EBREAK() <-> "c.ebreak"
+
+/* ****************************************************************** */
+/* HINT: c.add x0, rs2 with rs2 != x0, see "Compressed HINTs" above */
+union clause ast = C_ADD_HINT : bits(5)
+
+mapping clause encdec_compressed = C_ADD_HINT(rs2)
+      if rs2 != 0b00000
+  <-> 0b100 @ 0b1 @ 0b00000 @ rs2 : bits(5) @ 0b10
+      if rs2 != 0b00000
+
+function clause decompress C_ADD_HINT(_) = None()
+
+mapping clause assembly = C_ADD_HINT(rs2)
+      if rs2 != 0b00000
+  <-> "c.add.hint." ^ hex_bits_5(rs2)
+      if rs2 != 0b00000
 
 /* ****************************************************************** */
 union clause ast = C_ADD : (regidx, regidx)
